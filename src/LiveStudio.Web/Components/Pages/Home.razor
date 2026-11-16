@@ -1,0 +1,180 @@
+@page "/"
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Net
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<PageTitle>داشبورد | LiveStudio</PageTitle>
+
+<header class="topbar">
+    <div><div class="eyebrow">LIVESTUDIO / CONTROL CENTER</div><h1>مرکز مدیریت پخش زنده</h1></div>
+    <div class="top-actions">
+        <span class="connection"><i style="background:@(IsConnected ? "#34d399" : "#f59e0b")"></i>@(IsConnected ? "یوتیوب متصل است" : "یوتیوب متصل نیست")</span>
+        <div class="avatar">LS</div>
+    </div>
+</header>
+
+<section class="welcome">
+    <div><div class="eyebrow">OVERVIEW</div><h2>سلام، خوش آمدید</h2><p>وضعیت کانال و پخش‌های زنده خود را از اینجا مدیریت کنید.</p></div>
+    <button class="btn btn-ghost" @onclick="RefreshAsync" disabled="@IsLoading">↻ بروزرسانی اطلاعات</button>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="notice notice-error">@ErrorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="notice notice-success">@SuccessMessage</div>
+}
+@if (IsLoading)
+{
+    <div class="loading-panel">در حال دریافت اطلاعات از سرور...</div>
+}
+
+<section class="stats-grid" id="channel">
+    <article class="stat-card"><span class="stat-icon purple">◉</span><span>وضعیت اتصال</span><strong>@(IsConnected ? "متصل" : "قطع")</strong><small>@(Connection?.ChannelTitle ?? "حساب یوتیوب")</small></article>
+    <article class="stat-card"><span class="stat-icon blue">▶</span><span>تعداد ویدیوها</span><strong>@FormatCount(Channel?.VideoCount)</strong><small>ویدیوهای منتشرشده کانال</small></article>
+    <article class="stat-card"><span class="stat-icon green">◷</span><span>بازدید کل کانال</span><strong>@FormatCount(Channel?.ViewCount)</strong><small>مجموع بازدیدها</small></article>
+    <article class="stat-card"><span class="stat-icon orange">♙</span><span>مشترکین</span><strong>@(Channel?.IsSubscriberCountHidden == true ? "مخفی" : FormatCount(Channel?.SubscriberCount))</strong><small>تعداد مشترکین کانال</small></article>
+</section>
+
+<section class="content-grid">
+    <article class="panel" id="broadcasts">
+        <div class="panel-heading"><div><div class="eyebrow">YOUTUBE LIVE</div><h3>پخش‌های زنده اخیر</h3></div><span class="live-pill">@(Broadcasts.Count) مورد</span></div>
+        @if (!IsConnected)
+        {
+            <div class="empty-state"><div class="empty-icon">◉</div><strong>ابتدا کانال یوتیوب را متصل کنید</strong><p>پس از اتصال، فهرست پخش‌های زنده اینجا نمایش داده می‌شود.</p><button class="btn btn-primary" @onclick="ConnectYouTube">اتصال حساب یوتیوب</button></div>
+        }
+        else if (Broadcasts.Count == 0)
+        {
+            <div class="empty-state"><div class="empty-icon">▶</div><strong>هنوز پخشی ثبت نشده است</strong><p>از فرم کنار صفحه اولین پخش زنده خود را ایجاد کنید.</p></div>
+        }
+        else
+        {
+            <div class="broadcast-list">
+                @foreach (var item in Broadcasts)
+                {
+                    <div class="broadcast-row"><div class="broadcast-symbol">▶</div><div class="broadcast-info"><strong>@item.Title</strong><small>@FormatDate(item.ScheduledStartAt)</small></div><span class="state-tag">@StatusLabel(item.Status)</span></div>
+                }
+            </div>
+        }
+    </article>
+
+    <article class="panel">
+        <div class="panel-heading"><div><div class="eyebrow">QUICK ACTION</div><h3>ایجاد پخش زنده</h3></div><span class="live-pill">NEW BROADCAST</span></div>
+        @if (!IsConnected)
+        {
+            <p class="form-hint">برای ایجاد پخش زنده ابتدا حساب یوتیوب را متصل کنید.</p>
+            <button class="btn btn-primary btn-wide" @onclick="ConnectYouTube">اتصال به یوتیوب</button>
+        }
+        else
+        {
+            <form @onsubmit="CreateBroadcastAsync" @onsubmit:preventDefault>
+                <label for="title">عنوان پخش <b>*</b></label>
+                <input id="title" class="field" maxlength="100" required @bind="NewTitle" placeholder="عنوان پخش زنده را وارد کنید" />
+                <label for="description">توضیحات</label>
+                <textarea id="description" class="field" rows="4" maxlength="5000" @bind="NewDescription" placeholder="توضیحات اختیاری پخش..."></textarea>
+                <label for="start">زمان شروع (اختیاری)</label>
+                <input id="start" class="field" type="datetime-local" @bind="ScheduledStart" />
+                <p class="form-hint">پخش با وضعیت خصوصی (Private) ساخته می‌شود. زمان پیش‌فرض، پنج دقیقه بعد است.</p>
+                <button class="btn btn-primary btn-wide" type="submit" disabled="@IsCreating">@(IsCreating ? "در حال ایجاد..." : "＋ ایجاد پخش زنده")</button>
+            </form>
+        }
+    </article>
+</section>
+
+@if (Channel is not null)
+{
+    <section class="panel channel-panel">
+        <div class="panel-heading"><div><div class="eyebrow">CONNECTED CHANNEL</div><h3>اطلاعات کانال</h3></div><span class="live-pill">CONNECTED</span></div>
+        <div class="channel-details">
+            @if (!string.IsNullOrWhiteSpace(Channel.ThumbnailUrl)) { <img class="channel-avatar" src="@Channel.ThumbnailUrl" alt="تصویر کانال" /> }
+            <div class="channel-title"><strong>@Channel.Title</strong><small>@(Channel.CustomUrl ?? Channel.ChannelId)</small></div>
+            <div class="channel-meta"><small>کشور</small><strong>@(Channel.Country ?? "—")</strong></div>
+            <div class="channel-meta"><small>تاریخ ایجاد</small><strong>@FormatDate(Channel.PublishedAt)</strong></div>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(Channel.Description)) { <p class="channel-description">@Channel.Description</p> }
+    </section>
+}
+
+@code {
+    private readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private YouTubeConnectionStatus? Connection;
+    private YouTubeChannelDetails? Channel;
+    private List<BroadcastSummary> Broadcasts = [];
+    private bool IsLoading;
+    private bool IsCreating;
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+    private string NewTitle = string.Empty;
+    private string NewDescription = string.Empty;
+    private DateTime? ScheduledStart;
+    private bool IsConnected => Connection?.IsConnected == true;
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private HttpClient Api => HttpClientFactory.CreateClient("LiveStudioApi");
+
+    private async Task RefreshAsync()
+    {
+        IsLoading = true; ErrorMessage = null; SuccessMessage = null;
+        try
+        {
+            Connection = await Api.GetFromJsonAsync<YouTubeConnectionStatus>("/api/v1/youtube/connection", JsonOptions);
+            Channel = null; Broadcasts.Clear();
+            if (IsConnected)
+            {
+                Channel = await Api.GetFromJsonAsync<YouTubeChannelDetails>("/api/v1/youtube/channel", JsonOptions);
+                Broadcasts = await Api.GetFromJsonAsync<List<BroadcastSummary>>("/api/v1/youtube/broadcasts", JsonOptions) ?? [];
+            }
+        }
+        catch (Exception ex) { ErrorMessage = await ReadErrorAsync(ex); }
+        finally { IsLoading = false; }
+    }
+
+    private void ConnectYouTube() => Navigation.NavigateTo(new Uri(Api.BaseAddress!, "/api/v1/youtube/oauth/start").ToString(), forceLoad: true);
+
+    private async Task CreateBroadcastAsync()
+    {
+        if (string.IsNullOrWhiteSpace(NewTitle)) { ErrorMessage = "عنوان پخش الزامی است."; return; }
+        IsCreating = true; ErrorMessage = null; SuccessMessage = null;
+        try
+        {
+            DateTimeOffset? startAt = null;
+            if (ScheduledStart.HasValue)
+                startAt = new DateTimeOffset(DateTime.SpecifyKind(ScheduledStart.Value, DateTimeKind.Local));
+
+            var response = await Api.PostAsJsonAsync("/api/v1/youtube/broadcasts", new CreateBroadcastRequest(NewTitle.Trim(), string.IsNullOrWhiteSpace(NewDescription) ? null : NewDescription.Trim(), startAt), JsonOptions);
+            if (!response.IsSuccessStatusCode) throw new HttpRequestException(await ExtractProblemAsync(response), null, response.StatusCode);
+            var created = await response.Content.ReadFromJsonAsync<BroadcastSummary>(JsonOptions);
+            var createdTitle = created?.Title ?? NewTitle;
+            NewTitle = string.Empty; NewDescription = string.Empty; ScheduledStart = null;
+            await RefreshAsync();
+            SuccessMessage = $"پخش «{createdTitle}» با موفقیت در یوتیوب ایجاد شد.";
+        }
+        catch (Exception ex) { ErrorMessage = await ReadErrorAsync(ex); }
+        finally { IsCreating = false; }
+    }
+
+    private static string FormatCount(long? value) => value?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+    private static string FormatDate(DateTimeOffset? value) => value?.ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.GetCultureInfo("fa-IR")) ?? "—";
+    private static string StatusLabel(string? value) => value?.ToLowerInvariant() switch { "live" => "در حال پخش", "complete" => "پایان‌یافته", "ready" => "آماده پخش", "testing" => "در حال آزمایش", "created" => "ایجادشده", "revoked" => "لغوشده", _ => value ?? "نامشخص" };
+
+    private static async Task<string> ExtractProblemAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        try { using var doc = JsonDocument.Parse(body); if (doc.RootElement.TryGetProperty("detail", out var detail)) return detail.GetString() ?? body; }
+        catch { }
+        return string.IsNullOrWhiteSpace(body) ? $"خطای سرور: {(int)response.StatusCode}" : body;
+    }
+    private static async Task<string> ReadErrorAsync(Exception ex) => ex is HttpRequestException http && !string.IsNullOrWhiteSpace(http.Message) ? http.Message : ex.Message;
+
+    private sealed record YouTubeConnectionStatus(bool IsConfigured, bool IsConnected, string? ChannelTitle);
+    private sealed record YouTubeChannelDetails(string ChannelId, string Title, string? Description, string? CustomUrl, string? ThumbnailUrl, DateTimeOffset? PublishedAt, string? Country, long? SubscriberCount, bool IsSubscriberCountHidden, long? ViewCount, long? VideoCount);
+    private sealed record CreateBroadcastRequest(string Title, string? Description, DateTimeOffset? ScheduledStartAt);
+    private sealed record BroadcastSummary(string Id, string Title, string Status, DateTimeOffset? ScheduledStartAt);
+}

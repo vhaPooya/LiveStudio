@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+ <PropertyGroup><RootNamespace>LiveStudio.Web</RootNamespace></PropertyGroup>
+ <ItemGroup><PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" Version="5.0.1" /></ItemGroup>
+</Project>
